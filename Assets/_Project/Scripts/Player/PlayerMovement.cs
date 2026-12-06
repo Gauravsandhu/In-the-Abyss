@@ -21,7 +21,8 @@ namespace Abyss.Player
     /// only RECORD intent (e.g. "jump was pressed, start the buffer timer"). The
     /// actual physics happens in FixedUpdate. Self-check: why split it this way?
     ///
-    /// Your work is every "TODO(you)". Everything else is wiring you can read and learn from.
+    /// This configurable controller remains available as a movement testbed. The
+    /// shipped run scene uses AbyssPlayer so its combat and item effects share one owner.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D), typeof(Collider2D), typeof(PlayerInputReader))]
     public class PlayerMovement : MonoBehaviour
@@ -82,7 +83,10 @@ namespace Abyss.Player
             if (config == null)
                 Debug.LogError("PlayerMovement has no PlayerMovementConfig assigned!", this);
             else
+            {
                 _rb.gravityScale = config.baseGravityScale;
+                _airJumpsLeft = config.extraAirJumps;
+            }
         }
 
         private void OnEnable()
@@ -142,32 +146,24 @@ namespace Abyss.Player
 
         private void OnJumpPressed()
         {
-            // TODO(you): JUMP BUFFERING, part 1 of 2.
-            // Don't jump here! Just remember that the player WANTS to jump by
-            // starting the buffer timer. HandleJump() (in FixedUpdate) will use it.
-            //
-            // Hint: one line. Which config value is the buffer window?
+            if (config != null) _jumpBufferTimer = config.jumpBufferTime;
         }
 
         private void OnJumpReleased()
         {
-            // TODO(you): VARIABLE JUMP HEIGHT (the "jump cut").
-            // If we're still rising from a jump (_isJumping and velocity.y > 0),
-            // multiply the upward velocity by config.jumpCutMultiplier, then set
-            // _isJumping = false so it can only happen once per jump.
-            //
-            // Result: tap = short hop, hold = full jump. Try it with 0.5 and with 0.2.
+            if (config == null || !_isJumping || _rb.linearVelocity.y <= 0f) return;
+            _rb.linearVelocityY *= config.jumpCutMultiplier;
+            _isJumping = false;
         }
 
         private void OnDashPressed()
         {
-            // TODO(you), bonus (do this one last): start a dash.
-            // Only allowed when the cooldown is over and we're not already dashing.
-            //  • _dashDirection: use input direction x if there is one, otherwise
-            //    FacingDirection. Keep it horizontal for now: new Vector2(dir, 0).
-            //  • _dashTimer = config.dashDuration
-            //  • _rb.gravityScale = 0 so the dash goes in a straight line
-            //  • fire the Dashed event: Dashed?.Invoke();
+            if (config == null || _dashCooldownTimer > 0f || _dashTimer > 0f) return;
+            float direction = Mathf.Abs(_input.Move.x) > 0.1f ? Mathf.Sign(_input.Move.x) : FacingDirection;
+            _dashDirection = new Vector2(direction, 0f);
+            _dashTimer = config.dashDuration;
+            _rb.gravityScale = 0f;
+            Dashed?.Invoke();
         }
 
         // =====================================================================
@@ -176,57 +172,37 @@ namespace Abyss.Player
 
         private void UpdateTimers(float dt)
         {
-            // TODO(you): COYOTE TIME.
-            // If grounded, keep the coyote timer "full" (= config.coyoteTime).
-            // If NOT grounded, count it down by dt.
-            // That way, for coyoteTime seconds after walking off a ledge, the
-            // timer is still > 0 and HandleJump will allow a normal jump.
-            //
-            // Self-check question: why can't this just be a bool "wasGroundedRecently"?
-
-            // TODO(you): JUMP BUFFERING, part 2a: count _jumpBufferTimer down by dt.
-
-            // TODO(you): count _dashCooldownTimer down by dt.
+            _coyoteTimer = IsGrounded ? config.coyoteTime : Mathf.Max(0f, _coyoteTimer - dt);
+            _jumpBufferTimer = Mathf.Max(0f, _jumpBufferTimer - dt);
+            _dashCooldownTimer = Mathf.Max(0f, _dashCooldownTimer - dt);
         }
 
         private void HandleRun(float dt)
         {
-            // TODO(you): ACCELERATION / DECELERATION.
-            // Right now there's no horizontal movement at all. Steps:
-            //   1. targetSpeed = _input.Move.x * config.maxRunSpeed
-            //   2. Choose a rate:
-            //        - accelerating (|targetSpeed| > 0.01) or stopping?
-            //        - on the ground or in the air?
-            //      That's 4 combinations, matching the 4 run values in the config.
-            //   3. Move the current x velocity TOWARDS the target by at most rate * dt:
-            //        _rb.linearVelocityX = Mathf.MoveTowards(current, target, rate * dt);
-            //
-            // Compare with your old MetroidVania code: velocity = input * speed
-            // (instant). Why does accelerating feel better? (Try very high values
-            // to get the old feel back.)
+            float target = _input.Move.x * config.maxRunSpeed;
+            bool accelerating = Mathf.Abs(target) > 0.01f;
+            float rate = IsGrounded ? (accelerating ? config.groundAcceleration : config.groundDeceleration) : (accelerating ? config.airAcceleration : config.airDeceleration);
+            _rb.linearVelocityX = Mathf.MoveTowards(_rb.linearVelocity.x, target, rate * dt);
         }
 
         private void HandleJump()
         {
-            // TODO(you): JUMP BUFFERING, part 2b, plus COYOTE TIME and AIR JUMPS.
-            //
-            // The rule: "if the player wanted to jump recently (_jumpBufferTimer > 0)
-            // AND is allowed to jump now, jump."
-            //
-            //   if buffer > 0:
-            //       if DownHeld and we're standing on a one-way platform:
-            //           TryDropThrough() instead of jumping, and clear the buffer
-            //       else if coyote > 0          -> ground jump: DoJump(), then
-            //                                      set BOTH timers to 0 (why both?)
-            //       else if _airJumpsLeft > 0   -> air jump: DoJump(), _airJumpsLeft--,
-            //                                      clear the buffer
-            //
-            // Bug to watch for: if you forget to zero the coyote timer on a ground
-            // jump, pressing jump twice quickly gives a free second jump while the
-            // timer is still running. Try it and see!
+            if (_jumpBufferTimer <= 0f) return;
+            if (_input.DownHeld && IsOnOneWayPlatform())
+            {
+                if (TryDropThrough()) _jumpBufferTimer = 0f;
+            }
+            else if (_coyoteTimer > 0f)
+            {
+                DoJump(); _coyoteTimer = 0f; _jumpBufferTimer = 0f;
+            }
+            else if (_airJumpsLeft > 0)
+            {
+                DoJump(); _airJumpsLeft--; _jumpBufferTimer = 0f;
+            }
         }
 
-        /// <summary>Launches the player upward to reach config.jumpHeight. Already wired, but it needs your MovementMath TODO.</summary>
+        /// <summary>Launches the player upward to reach config.jumpHeight using the authored gravity.</summary>
         private void DoJump()
         {
             float gravity = Mathf.Abs(Physics2D.gravity.y) * config.baseGravityScale;
@@ -240,25 +216,22 @@ namespace Abyss.Player
 
         private void ApplyGravity()
         {
-            // TODO(you): FASTER FALLING + TERMINAL VELOCITY.
-            //  • Falling (velocity.y < 0): gravityScale = base * fallGravityMultiplier.
-            //    Otherwise: gravityScale = base.
-            //  • Never fall faster than config.maxFallSpeed. Clamp velocity.y so
-            //    it's >= -maxFallSpeed.
-            //  • Once we're falling, we're no longer "jumping": set _isJumping = false.
-            //
-            // Feel test: set fallGravityMultiplier to 1 and then to 2.5. Notice the difference?
+            _rb.gravityScale = config.baseGravityScale * (_rb.linearVelocity.y < 0f ? config.fallGravityMultiplier : 1f);
+            if (_rb.linearVelocity.y < -config.maxFallSpeed) _rb.linearVelocityY = -config.maxFallSpeed;
+            if (_rb.linearVelocity.y < 0f) _isJumping = false;
         }
 
         private void HandleDash(float dt)
         {
-            // TODO(you), bonus: while dashing:
-            //  • hold velocity at _dashDirection * config.dashSpeed
-            //  • count _dashTimer down by dt
-            //  • when it reaches 0: restore gravity (config.baseGravityScale),
-            //    start the cooldown (_dashCooldownTimer = config.dashCooldown),
-            //    and cap the leftover speed so you don't fly off. For example,
-            //    set velocity.x to _dashDirection.x * config.maxRunSpeed.
+            _rb.linearVelocity = _dashDirection * config.dashSpeed;
+            _dashTimer -= dt;
+            if (_dashTimer <= 0f)
+            {
+                _dashTimer = 0f;
+                _dashCooldownTimer = config.dashCooldown;
+                _rb.gravityScale = config.baseGravityScale;
+                _rb.linearVelocity = new Vector2(_dashDirection.x * config.maxRunSpeed, 0f);
+            }
         }
 
         private void OnLanded()

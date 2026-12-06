@@ -16,15 +16,8 @@ namespace Abyss.Player
         /// </summary>
         public static float JumpVelocityForHeight(float height, float gravityMagnitude)
         {
-            // TODO(you): return the launch velocity.
-            //
-            // Hint: this is the classic physics equation  v² = u² + 2as.
-            //   At the top of the jump the velocity is 0. Run it backwards: you
-            //   start at speed v, slow down at rate g, and stop after distance h.
-            //   So  0 = v² - 2·g·h, which gives  v = ?
-            //
-            // Unity has Mathf.Sqrt. Run the tests in MovementMathTests to check.
-            return 0f;
+            if (height <= 0f || gravityMagnitude <= 0f) return 0f;
+            return UnityEngine.Mathf.Sqrt(2f * height * gravityMagnitude);
         }
     }
 }

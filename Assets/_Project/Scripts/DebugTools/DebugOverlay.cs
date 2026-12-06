@@ -64,6 +64,7 @@ namespace Abyss.DebugTools
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoCreate()
         {
+            if (FindAnyObjectByType<AbyssGame>() is { SpawnAreaOnly: true }) return;
             if (FindAnyObjectByType<DebugOverlay>() != null) return;
             var go = new GameObject("[DebugOverlay]");
             go.AddComponent<DebugOverlay>();
