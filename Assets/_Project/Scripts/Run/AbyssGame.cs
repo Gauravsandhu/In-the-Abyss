@@ -95,6 +95,21 @@ namespace Abyss
             }
         }
 
+        void FixedUpdate()
+        {
+            if (State != RunState.Playing || _room == null || !_room.Cleared)
+                return;
+
+            foreach (var exit in _room.Doors)
+            {
+                if (!exit.CrossedOpening(Player.transform.position))
+                    continue;
+
+                OpenRoom(exit.Destination, FirstFloor.Opposite(exit.Side));
+                return;
+            }
+        }
+
         void Pause(bool paused)
         {
             State = paused ? RunState.Paused : RunState.Playing;
@@ -105,7 +120,7 @@ namespace Abyss
         {
             Time.timeScale = 1;
             Seed = spawnAreaOnly ? 0 : seed ?? (Environment.TickCount & 0x7fffffff);
-            _floor = spawnAreaOnly ? null : new FirstFloor(Seed);
+            _floor = new FirstFloor(Seed, spawnAreaOnly);
             if (_world)
             {
                 _world.gameObject.SetActive(false);
@@ -119,10 +134,9 @@ namespace Abyss
 
             if (spawnAreaOnly)
             {
-                var spawnRoom = new FloorRoom(Vector2Int.zero, RoomKind.Start, RoomTemplate.Start, false, Seed);
                 Player = MakePlayer();
                 State = RunState.Playing;
-                OpenRoom(spawnRoom);
+                OpenRoom(_floor.Start);
                 return;
             }
 
@@ -182,7 +196,7 @@ namespace Abyss
             _room.Root.gameObject.SetActive(true);
             _room.RefreshDoors();
             Player.Arrive(entrance.HasValue
-                ? FloorRoomView.Arrival(entrance.Value)
+                ? _room.Arrival(entrance.Value)
                 : new Vector2(-7.5f, FloorRoomView.FloorY + .62f));
             _toastUntil = 0;
             Log.Info(LogCategory.Rooms, $"{destination.Template.Name} at {destination.Position}");
@@ -644,6 +658,9 @@ namespace Abyss
 
         void Tone(float hz, float seconds)
         {
+            if (!_audio)
+                return;
+
             int count = Mathf.Clamp((int)(44100 * seconds), 1, 44100);
             var samples = new float[count];
             for (int i = 0; i < count; i++)

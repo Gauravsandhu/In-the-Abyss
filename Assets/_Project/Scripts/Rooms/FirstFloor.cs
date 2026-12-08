@@ -17,9 +17,17 @@ namespace Abyss.Rooms
         public IReadOnlyList<FloorRoom> Rooms => _rooms;
         public FloorRoom Start => _rooms[0];
 
-        public FirstFloor(int seed)
+        public FirstFloor(int seed, bool spawnAreaOnly = false)
         {
             var random = new RunRandom(seed);
+            if (spawnAreaOnly)
+            {
+                var breach = Add(Vector2Int.zero, RoomKind.Start, RoomTemplate.Start, random);
+                var descent = Add(Vector2Int.right, RoomKind.Passage, RoomTemplate.Passage, random);
+                Link(breach, RoomSide.East, descent);
+                return;
+            }
+
             var templates = new List<RoomTemplate>(RoomTemplate.Combat);
             random.Shuffle(templates);
 
@@ -115,6 +123,7 @@ namespace Abyss.Rooms
         public FloorRoom To { get; }
         public RoomSide FromSide { get; }
         public bool Revealed { get; set; }
+        public bool UsesWallOpening => To.Kind == RoomKind.Passage;
 
         public FloorPassage(FloorRoom from, RoomSide fromSide, FloorRoom to)
         {

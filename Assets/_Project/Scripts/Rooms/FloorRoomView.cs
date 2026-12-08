@@ -11,6 +11,8 @@ namespace Abyss.Rooms
         public const float TileSize = .5f;
         const int FloorRow = -9;
         const int CeilingRow = 9;
+        const int WallOpeningTopRow = -3;
+        const float WallExitX = 11.45f;
 
         readonly CavernArt _art;
         readonly Tilemap _stone;
@@ -37,7 +39,7 @@ namespace Abyss.Rooms
             var grid = Root.gameObject.AddComponent<Grid>();
             grid.cellSize = new Vector3(TileSize, TileSize, 1);
 
-            if (art.Backdrop)
+            if (room.Kind != RoomKind.Start && art.Backdrop)
                 Draw(Root, "Cavern depths", art.Backdrop, new Vector2(0, .15f), new Vector2(24, 13.5f),
                     Color.Lerp(Color.white, _accent, .48f), -20);
 
@@ -78,8 +80,11 @@ namespace Abyss.Rooms
             _ => new Vector2(2.5f, FloorY)
         };
 
-        public static Vector2 Arrival(RoomSide side)
+        public Vector2 Arrival(RoomSide side)
         {
+            if (HasWallOpening(side))
+                return new Vector2(side == RoomSide.West ? -10.2f : 10.2f, FloorY + .62f);
+
             var point = DoorPosition(side);
             if (side == RoomSide.West)
                 point.x += 1.15f;
@@ -88,31 +93,50 @@ namespace Abyss.Rooms
             return point + Vector2.up * .62f;
         }
 
+        bool HasWallOpening(RoomSide side) =>
+            Room.Passages.TryGetValue(side, out var passage) && passage.UsesWallOpening;
+
+        void BuildWall(RoomSide side, int leftColumn, int outerTile, int innerTile)
+        {
+            int baseRow = HasWallOpening(side) ? WallOpeningTopRow : FloorRow + 1;
+            for (int y = baseRow; y < CeilingRow; y++)
+            {
+                Stamp(_stone, leftColumn, y, outerTile, 2);
+                Stamp(_stone, leftColumn + 1, y, innerTile, 1);
+            }
+
+            float bottom = baseRow * TileSize;
+            Block(side == RoomSide.West ? "West wall" : "East wall",
+                new Vector2((leftColumn + 1) * TileSize, (bottom + 5f) * .5f),
+                new Vector2(1f, 5f - bottom));
+        }
+
         void BuildShell()
         {
+            bool openRoof = Room.Kind == RoomKind.Start;
             for (int x = -24; x < 24; x++)
             {
                 for (int y = -14; y < FloorRow; y++)
                     Stamp(_stone, x, y, _random.Range(0, 3), _random.Range(1, 4));
                 Stamp(_stone, x, FloorRow, 3 + _random.Range(0, 3), 0);
-                Stamp(_stone, x, CeilingRow, _random.Range(0, 3), 3);
-                for (int y = CeilingRow + 1; y <= 13; y++)
-                    Stamp(_stone, x, y, _random.Range(0, 3), _random.Range(1, 3));
-            }
-
-            for (int y = FloorRow + 1; y < CeilingRow; y++)
-            {
-                Stamp(_stone, -24, y, 1, 2);
-                Stamp(_stone, -23, y, 2, 1);
-                Stamp(_stone, 22, y, 0, 2);
-                Stamp(_stone, 23, y, 1, 1);
+                if (!openRoof)
+                {
+                    Stamp(_stone, x, CeilingRow, _random.Range(0, 3), 3);
+                    for (int y = CeilingRow + 1; y <= 13; y++)
+                        Stamp(_stone, x, y, _random.Range(0, 3), _random.Range(1, 3));
+                }
             }
 
             Block("Bedrock", new Vector2(0, FloorY - 1.5f), new Vector2(24, 3));
-            Block("Ceiling", new Vector2(0, 5.5f), new Vector2(24, 2));
-            Block("West wall", new Vector2(-11.5f, 0), new Vector2(1, 10));
-            Block("East wall", new Vector2(11.5f, 0), new Vector2(1, 10));
+            BuildWall(RoomSide.West, -24, 1, 2);
+            BuildWall(RoomSide.East, 22, 0, 1);
+            if (openRoof)
+            {
+                BuildSurfaceRim();
+                return;
+            }
 
+            Block("Ceiling", new Vector2(0, 5.5f), new Vector2(24, 2));
             for (int x = -20; x <= 19; x++)
             {
                 if (_random.Chance(.38f))
@@ -126,6 +150,39 @@ namespace Abyss.Rooms
                     Stamp(_detail, edge, CeilingRow - i, side < 0 ? 2 : 0, 3);
                 for (int i = 1; i <= 3; i++)
                     Stamp(_detail, jagged, CeilingRow - i, side < 0 ? 2 : 0, 3);
+            }
+        }
+
+        void BuildSurfaceRim()
+        {
+            // The left rim and the right overhang leave the sky open above the player.
+            var shadow = MakeTilemap("Recessed rock beneath the overhang", -13, new Color(.39f, .31f, .44f));
+            for (int x = -24; x < 24; x++)
+                for (int y = -14; y <= FloorRow; y++)
+                    Stamp(shadow, x, y, 7, 2);
+
+            int[] leftEdge = { -22, -21, -20, -20, -19, -18, -18 };
+            int[] rightEdge = { 20, 17, 13, 10, 8, 7, 5 };
+            const int firstRow = 7;
+            for (int i = 0; i < leftEdge.Length; i++)
+            {
+                int row = firstRow + i;
+                for (int x = -24; x < leftEdge[i]; x++)
+                    Stamp(_stone, x, row, x == leftEdge[i] - 1 ? 2 : 1, 2);
+                for (int x = rightEdge[i]; x < 24; x++)
+                {
+                    Stamp(_stone, x, row, x == rightEdge[i] ? 0 : _random.Range(1, 3), 3);
+                    if (x > rightEdge[i])
+                        Stamp(shadow, x, row, 7, 2);
+                }
+            }
+
+            int shadowBottom = HasWallOpening(RoomSide.East) ? WallOpeningTopRow : FloorRow + 1;
+            for (int y = shadowBottom; y < firstRow; y++)
+            {
+                int edge = 18 - Mathf.Max(0, y + 4) / 2;
+                for (int x = edge; x < 24; x++)
+                    Stamp(shadow, x, y, x == edge ? 0 : 1, 2);
             }
         }
 
@@ -197,6 +254,8 @@ namespace Abyss.Rooms
                         new Vector2(4f, 6f), new Color(.63f, .33f, .43f, .58f), -7);
                     Light(new Vector2(0, -.65f), 10f);
                     break;
+                case RoomKind.Passage:
+                    break;
                 default:
                     Light(new Vector2(-5.3f, -2f), 4.6f);
                     Light(new Vector2(5.8f, -2.8f), 4.1f);
@@ -206,26 +265,14 @@ namespace Abyss.Rooms
 
         void DressSpawn()
         {
-            // Recessed rocks break up the room outline without hiding the walkable edge.
-            for (int depth = 0; depth < 4; depth++)
-            {
-                int row = CeilingRow - 1 - depth;
-                for (int x = -22; x < -12 - depth * 2; x++)
-                    Stamp(_detail, x, row, (x + 24) % 3, 3);
-                for (int x = 13 + depth * 2; x < 22; x++)
-                    Stamp(_detail, x, row, x % 3, 3);
-            }
+            // A lowering chain marks where the knight entered from the surface.
+            for (int y = 8; y >= -5; y--)
+                Stamp(_detail, -21, y, 4, y == 8 ? 8 : y == -5 ? 10 : 9);
 
-            Stamp(_detail, -20, FloorRow + 1, 6, 8);
-            Stamp(_detail, -19, FloorRow + 1, 5, 8);
-            Stamp(_detail, -12, FloorRow + 1, 6, 9);
+            Stamp(_detail, -18, FloorRow + 1, 3, 9);
             Stamp(_detail, 12, FloorRow + 1, 5, 8);
             Stamp(_detail, 17, FloorRow + 1, 5, 9);
             Stamp(_detail, 19, FloorRow + 1, 6, 9);
-
-            Light(new Vector2(-8.1f, -3.15f), 6.2f);
-            Light(new Vector2(2.1f, -1.45f), 5.5f);
-            Light(new Vector2(9.4f, -3.25f), 4.2f);
         }
 
         void Shrine(float x, float height)
@@ -303,6 +350,7 @@ namespace Abyss.Rooms
             public RoomSide Side { get; }
             public FloorPassage Passage { get; }
             public FloorRoom Destination { get; }
+            public bool IsWallOpening => Passage?.UsesWallOpening == true;
             public Vector2 Position => DoorPosition(Side);
             public bool Visible => Passage == null || Passage.Revealed;
 
@@ -311,6 +359,9 @@ namespace Abyss.Rooms
                 Side = side;
                 Passage = passage;
                 Destination = passage?.Other(room.Room);
+                if (IsWallOpening)
+                    return;
+
                 _accent = CavernArt.Accent(Destination?.Kind ?? RoomKind.Boss);
                 var art = room._art;
 
@@ -349,11 +400,19 @@ namespace Abyss.Rooms
 
             public bool IsNear(Vector2 player)
             {
-                return Mathf.Abs(player.x - Position.x) <= 1.12f && Mathf.Abs(player.y - (Position.y + .58f)) <= .68f;
+                return !IsWallOpening && Mathf.Abs(player.x - Position.x) <= 1.12f &&
+                    Mathf.Abs(player.y - (Position.y + .58f)) <= .68f;
             }
+
+            public bool CrossedOpening(Vector2 player) =>
+                IsWallOpening && player.y >= FloorY && player.y < WallOpeningTopRow * TileSize &&
+                (Side == RoomSide.East ? player.x >= WallExitX : player.x <= -WallExitX);
 
             public void Refresh(bool unlocked)
             {
+                if (IsWallOpening)
+                    return;
+
                 _frame.gameObject.SetActive(Visible);
                 if (_seal)
                     _seal.gameObject.SetActive(!Visible);

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Abyss.Rooms
 {
-    public enum RoomKind { Start, Combat, Item, Shop, Secret, Boss }
+    public enum RoomKind { Start, Combat, Item, Shop, Secret, Boss, Passage }
 
     // Ledges are expressed in half-unit tiles: left edge, walkable top, then width.
     public readonly struct RoomLedge
@@ -37,6 +37,8 @@ namespace Abyss.Rooms
         public static readonly RoomTemplate Start = new RoomTemplate("The Breach",
             new RoomLedge(-10, -6, 5), new RoomLedge(-4, -4, 5),
             new RoomLedge(2, -2, 6), new RoomLedge(9, -5, 6));
+        public static readonly RoomTemplate Passage = new RoomTemplate("The Descent",
+            new RoomLedge(-11, -6, 5), new RoomLedge(-3, -4, 7), new RoomLedge(8, -6, 6));
         public static readonly RoomTemplate Item = new RoomTemplate("Spore Reliquary",
             new RoomLedge(-10, -5, 4), new RoomLedge(-3, -5, 6), new RoomLedge(6, -5, 4));
         public static readonly RoomTemplate Shop = new RoomTemplate("The Shard Exchange",
